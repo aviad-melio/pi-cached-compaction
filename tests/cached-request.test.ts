@@ -97,6 +97,50 @@ test("tool declarations Pi left out of the agent's request are left out of the s
 	assert.deepEqual(summaryPayload(summary, prefix, undefined, none), { payload: summary, sharedPrefix: false });
 });
 
+test("a mid-run tool change is replayed once if Pi sent it and never if Pi hid it", async () => {
+	const head: AgentMessage = { role: "system", content: "You are Pi.", toolsAdded: declares("read"), timestamp: 1 };
+	const prompt = userBlocks("go", 2);
+	const change: AgentMessage = { role: "system", content: "", toolsAdded: declares("search"), timestamp: 3 };
+	const reply = fauxAssistantMessage("done", { timestamp: 4 });
+	const instruction = userBlocks("summarize", 5);
+	const transcript = [head, prompt, change];
+	const trailing = trailingMessages([entry("p", prompt), entry("c", change), entry("r", reply)], transcript);
+	assert.ok("messages" in trailing);
+	const rebuilt = await anthropicPayload([...transcript, ...trailing.messages, instruction]);
+	for (const sent of [[head, prompt], transcript]) {
+		const prefix = { payload: await anthropicPayload(sent), key: "messages" };
+		const expected = await anthropicPayload([...sent, reply, instruction]);
+		assert.deepEqual(summaryPayload(rebuilt, prefix, undefined, none), { payload: expected, sharedPrefix: false });
+	}
+	assert.deepEqual(trailing.messages, [reply]);
+});
+
+test("summary-only tool changes cannot introduce declarations outside the checked prefix", () => {
+	const prompt = { role: "user", content: "go" };
+	const reply = { role: "assistant", content: "done" };
+	const instruction = { role: "user", content: "summarize" };
+	const prefix = { payload: { messages: [prompt] }, key: "messages" };
+	const text = { type: "text", text: "Keep the notes." };
+	const removal = { type: "tool_removal", tool: { name: "search" } };
+	const rebuilt = { messages: [prompt, { role: "system", content: [text, removal] }, reply, instruction] };
+	const expected = { messages: [prompt, { role: "system", content: [text] }, reply, instruction] };
+	assert.deepEqual(summaryPayload(rebuilt, prefix, undefined, none), { payload: expected, sharedPrefix: false });
+
+	const input = { payload: { input: [prompt] }, key: "input" };
+	for (const type of ["additional_tools", "tool_search_output"]) {
+		const update = { type, tools: declares("search") };
+		assert.ok("reason" in summaryPayload({ input: [prompt, update, reply, instruction] }, input, undefined, none));
+	}
+});
+
+test("a tool update at the end of the cached request is not a movable effort marker", () => {
+	const prompt = { role: "user", content: "go" };
+	const visible = { role: "system", content: [{ type: "tool_addition", tool: { name: "read" } }] };
+	const prefix = { payload: { messages: [prompt, visible] }, key: "messages" };
+	const rebuilt = { messages: [prompt, { role: "assistant", content: "done" }, { role: "user", content: "summarize" }] };
+	assert.equal(reason(summaryPayload(rebuilt, prefix, undefined, none)), "message 1 differs");
+});
+
 test("trailing messages are the branch entries after the captured transcript", () => {
 	const prompt = user("fix the bug", 1);
 	const reply = { role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 2 } as AgentMessage;
