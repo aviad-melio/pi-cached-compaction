@@ -77,6 +77,7 @@ jq -c 'select(.event == "compact") | {at, trigger, outcome, reason, cacheRead: .
 | See why a compaction didn't use the cache | expand its card with ctrl+o |
 | Stop compacting before the cache expires | `"compactBeforeExpiry": false` in [Settings](#settings) |
 | Compact before expiry only on bigger sessions | raise `minContextTokens` |
+| Compact earlier, before a host stops an idle Pi | raise `expiryLeadSeconds` |
 | Keep Pi's 5-minute cache and its 1.25× writes on Anthropic | `"cacheRetention": "short"` |
 | Get the countdown for GPT on opencode-go | `/cached-compaction cache-flag` (see [Providers](#providers)) |
 | Get the countdown on another model | declare a lifetime with Pi's `modelOverrides.promptCache` |
@@ -88,7 +89,8 @@ Add a `cachedCompaction` key to `~/.pi/agent/settings.json`. Project settings fi
 
 | Setting | Default | What it does |
 |---|---|---|
-| `compactBeforeExpiry` | `true` | compact 20 s before the cache expires, when idle |
+| `compactBeforeExpiry` | `true` | compact `expiryLeadSeconds` before the cache expires, when idle |
+| `expiryLeadSeconds` | `20` | how many seconds before expiry to compact; a lead as long as the cache's lifetime uses 20 |
 | `minContextTokens` | `140000` | the smallest context worth compacting before expiry |
 | `cacheRetention` | `"long"` | ask for the longer cache in interactive sessions (2× writes on Anthropic and Kimi); `"short"` keeps Pi's default |
 
@@ -102,7 +104,7 @@ Add a `cachedCompaction` key to `~/.pi/agent/settings.json`. Project settings fi
 
 ## Compacting before the cache expires
 
-If you step away, the cache expires and your next message pays to write the whole session again. So 20 seconds before expiry, the extension compacts from the still-warm cache, and your next message rewrites a summary-sized context instead. It only does this when:
+If you step away, the cache expires and your next message pays to write the whole session again. So 20 seconds before expiry (`expiryLeadSeconds`), the extension compacts from the still-warm cache, and your next message rewrites a summary-sized context instead. It only does this when:
 
 - Pi is idle with nothing queued,
 - Pi's auto-compaction is on,

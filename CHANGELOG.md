@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **`expiryLeadSeconds`**: Sets how long before the cache expires the session compacts, in place of the fixed 20 seconds. The default stays 20. A host that stops an idle Pi before the cache expires, such as T3 Code at 30 minutes, can raise it so the compaction runs first. A lead as long as the cache's lifetime uses 20 seconds, so a short cache does not compact right after every turn.
+
 ### Fixed
 - **Sessions where a tool hides other tools' declarations** — A tool's `prepareLoadout` hook can hide declarations from the model, as Pi's `codemode` does in `"mode": "only"`. Pi drops them from each request after `context_with_system` has run, so in such a session compaction before expiry was cancelled and every other compaction fell back to Pi's, with `request field "tools" differs` or `message N differs`. The summary request now leaves out the declarations that were hidden when the run started.
 

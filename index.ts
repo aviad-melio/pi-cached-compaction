@@ -22,7 +22,7 @@ import {
 	type Payload,
 	type PrefixMismatch,
 } from "./cached-request.ts";
-import { autoCompactionEnabled, loadConfig } from "./config.ts";
+import { autoCompactionEnabled, expiryLeadMs, loadConfig } from "./config.ts";
 import {
 	appendTrace,
 	comparison,
@@ -59,7 +59,7 @@ const CARD_TYPE = "cached-compaction";
 const PREFIX_MISMATCH = "pi-cached-compaction: request prefix differs from the cached request";
 const BRIDGE_API = "claude-bridge";
 const FORK_REQUEST_HEADER = "x-claude-bridge-fork";
-const EXPIRY_LEAD_MS = 20_000;
+const FINAL_REFRESH_MS = 20_000;
 const WARNING_MS = 30_000;
 const RETENTION_MARKER = "PI_CACHED_COMPACTION_RETENTION";
 const INTERACTIVE_OWNER = Symbol.for("pi-cached-compaction.interactive-long-retention");
@@ -185,15 +185,18 @@ export default function cachedCompaction(pi: ExtensionAPI) {
 
 	const startTimer = (ctx: ExtensionContext, compactAtExpiry = true) => {
 		stopTimer(ctx);
-		const readExpiry = () => (ctx.model ? cacheState(ctx.model, ctx.sessionManager.getBranch()).expiresAt : undefined);
-		const firstExpiry = readExpiry();
-		if (firstExpiry === undefined) return;
-		let expiresAt = firstExpiry;
+		const readState = () => (ctx.model ? cacheState(ctx.model, ctx.sessionManager.getBranch()) : undefined);
+		const readExpiry = () => readState()?.expiresAt;
+		const first = readState();
+		if (first?.expiresAt === undefined || first.lifetime === undefined) return;
+		const leadMs = expiryLeadMs(config, first.lifetime.ms);
+		let expiresAt = first.expiresAt;
 		let shown: string | undefined;
 		let ticks = 0;
 		let attempted = !compactAtExpiry;
 		const tick = () => {
-			if (++ticks % 15 === 0 || expiresAt - Date.now() <= EXPIRY_LEAD_MS) expiresAt = readExpiry() ?? expiresAt;
+			const untilExpiry = expiresAt - Date.now();
+			if (++ticks % 15 === 0 || untilExpiry <= FINAL_REFRESH_MS || (!attempted && untilExpiry <= leadMs)) expiresAt = readExpiry() ?? expiresAt;
 			const remaining = expiresAt - Date.now();
 			const text = formatRemaining(remaining);
 			if (ctx.hasUI && text !== shown) {
@@ -203,7 +206,7 @@ export default function cachedCompaction(pi: ExtensionAPI) {
 			if (remaining <= 0) {
 				clearInterval(ticker);
 				ticker = undefined;
-			} else if (remaining <= EXPIRY_LEAD_MS && !attempted) {
+			} else if (remaining <= leadMs && !attempted) {
 				attempted = true;
 				compactBeforeExpiry(ctx, remaining);
 			}
